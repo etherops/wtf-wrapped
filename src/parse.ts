@@ -1,9 +1,10 @@
 import { createHmac } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { basename, sep } from 'node:path';
+import { basename, dirname, sep } from 'node:path';
+import { createZstdDecompress } from 'node:zlib';
 import type { Event, Parsed, Session } from './types.ts';
-import { claudeUsage, codexUsage, n } from './usage.ts';
+import { antigravityUsage, claudeUsage, codexUsage, n } from './usage.ts';
 
 export const defaultLexicon = ['fuck', 'fucking', 'fucked', 'fucker', 'shit', 'shitty', 'bullshit', 'damn', 'dammit', 'wtf', 'asshole', 'goddamn', 'bitch'];
 
@@ -46,8 +47,8 @@ function toolEvidence(tool: Tool | undefined, result: any, failed: boolean): Par
   if (!tool) return [];
   const raw = typeof result === 'string' ? result : content(result);
   const structured = parseObject(result) ?? parseObject(raw);
-  const command = string(tool.args?.command ?? tool.args?.cmd);
-  const explicitExit = raw.match(/(?:Process exited with code|Exit code:)\s*(\d+)/i);
+  const command = string(tool.args?.command ?? tool.args?.cmd ?? tool.args?.CommandLine);
+  const explicitExit = raw.match(/(?:Process exited with code|Command exited with code|Exit code:)\s*(\d+)/i);
   const exit = structured?.exit_code ?? (explicitExit ? Number(explicitExit[1]) : undefined);
   const ok = !failed && (exit === undefined || exit === 0);
   const evidence: Partial<Event>[] = [];
@@ -69,14 +70,16 @@ function toolEvidence(tool: Tool | undefined, result: any, failed: boolean): Par
   if (command && /^(?:npm (?:run )?test|pnpm (?:run )?test|pytest|cargo test|go test|node --test|uv run pytest|python3? -m pytest)(?:\s|$)/.test(command) && (exit !== undefined || failed)) {
     evidence.push({ k: 'test', target: command, outcome: ok ? 'success' : 'failure' });
   }
-  if (ok && /^(?:Edit|Write|MultiEdit|apply_patch)$/.test(tool.name)) {
-    const path = string(tool.args?.file_path);
+  if (ok && /^(?:Edit|Write|MultiEdit|apply_patch|edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file)$/.test(tool.name)) {
+    const path = string(tool.args?.file_path ?? tool.args?.Path ?? tool.args?.TargetFile);
     const patch = typeof tool.args === 'string' ? tool.args : '';
     const edited = path ? [path] : [...patch.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)].map(match => match[1]);
     evidence.push(...edited.map(target => ({ k: 'edit' as const, target })));
   }
-  if (/^(?:spawn_agent|Agent|Task)$/.test(tool.name)) {
-    const target = string(structured?.agent_id ?? structured?.agentId ?? raw.match(/\bagentId:\s*([a-z0-9-]+)/i)?.[1]);
+  if (/^(?:spawn_agent|Agent|Task|invoke_subagent)$/.test(tool.name)) {
+    const target = string(structured?.agent_id ?? structured?.agentId ?? structured?.conversationId
+      ?? raw.match(/"conversationId"\s*:\s*"([a-z0-9-]+)"/i)?.[1]
+      ?? raw.match(/\bagentId:\s*([a-z0-9-]+)/i)?.[1]);
     if (ok && target) evidence.push({ k: 'spawn', target });
   }
   const deployment = structured?.deployment ?? structured;
@@ -89,11 +92,12 @@ function toolEvidence(tool: Tool | undefined, result: any, failed: boolean): Par
 
 async function* records(path: string, byteLimit: number, onBytes?: (bytes: number) => void) {
   if (!byteLimit) return;
-  const stream = createReadStream(path, { encoding: 'utf8', end: byteLimit - 1, highWaterMark: 1024 * 1024 });
+  const raw = createReadStream(path, { end: byteLimit - 1, highWaterMark: 1024 * 1024 });
+  const stream = path.endsWith('.zst') ? raw.pipe(createZstdDecompress()).setEncoding('utf8') : raw.setEncoding('utf8');
   const fragments: string[] = [];
   let number = 0;
   for await (const chunk of stream) {
-    onBytes?.(stream.bytesRead);
+    onBytes?.(raw.bytesRead);
     let start = 0;
     for (let end = chunk.indexOf('\n'); end !== -1; end = chunk.indexOf('\n', start)) {
       let line = chunk.slice(start, end);
@@ -111,7 +115,110 @@ async function* records(path: string, byteLimit: number, onBytes?: (bytes: numbe
   if (remainder.trim()) yield { line: remainder, number: ++number, trailing: true };
 }
 
-export async function parseFile(type: string, path: string, size: number, key: string, words: Set<string>, onBytes?: (bytes: number) => void): Promise<Parsed> {
+export type AntigravityMeta = { cwd?: string; parent?: string; surface?: string };
+
+function unwrapAntigravityArgs(raw: any): any {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return parseObject(raw) ?? raw;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(raw)) out[k] = typeof v === 'string' ? (parseObject(v) ?? v) : v;
+  return out;
+}
+
+function cleanAntigravityUserText(raw: string): string {
+  const cleaned = raw
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, '')
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, '')
+    .replace(/<SYSTEM_MESSAGE>[\s\S]*?<\/SYSTEM_MESSAGE>/g, '');
+  const reqMatch = cleaned.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/);
+  return (reqMatch ? reqMatch[1] : cleaned).trim();
+}
+
+export function antigravityConversationId(path: string): string {
+  const parts = path.split(sep);
+  const brainIdx = parts.lastIndexOf('brain');
+  if (brainIdx !== -1 && parts[brainIdx + 1]) return parts[brainIdx + 1];
+  return basename(dirname(path));
+}
+
+const antigravityToolResultTypes = new Set([
+  'GENERIC', 'VIEW_FILE', 'LIST_DIRECTORY', 'CODE_ACTION', 'FIND', 'GREP_SEARCH',
+  'RUN_COMMAND', 'WRITE_TO_FILE', 'REPLACE_FILE_CONTENT',
+]);
+
+async function parseAntigravity(path: string, size: number, key: string, words: Set<string>, meta?: AntigravityMeta, onBytes?: (bytes: number) => void): Promise<Parsed> {
+  const parsed: Parsed = { sessions: [], events: [], bad: 0, unknown: 0 };
+  const cid = antigravityConversationId(path);
+  const s = 'google:' + cid;
+  const surface = meta?.surface ?? (path.split(sep).includes('antigravity-cli') ? 'Antigravity CLI' : 'Antigravity');
+  const session: Session = {
+    id: s, provider: 'google', surface, path,
+    cwd: meta?.cwd,
+    parent: meta?.parent ? 'google:' + meta.parent : undefined,
+    child: Boolean(meta?.parent),
+  };
+  const events = new Map<string, Event>();
+  const pendingTools: Tool[] = [];
+  let model: string | undefined;
+  let sawValidRow = false;
+  for await (const { line, number, trailing } of records(path, size, onBytes)) {
+    if (!line.trim()) continue;
+    let row: any;
+    try { row = JSON.parse(line); } catch { if (!trailing) parsed.bad++; continue; }
+    if (!row || typeof row !== 'object') { parsed.unknown++; continue; }
+    const t = timestamp(row.created_at ?? row.timestamp);
+    if (!Number.isFinite(t)) continue;
+    sawValidRow = true;
+    const stepId = row.step_index ?? number;
+    function add(k: Event['k'], identity: unknown, extra: Partial<Event> = {}) {
+      const id = s + ':' + k + ':' + fragment(identity, key);
+      events.set(id, { id, s, k, t, at: number, ...extra });
+      return id;
+    }
+    if (row.type === 'USER_INPUT') {
+      pendingTools.length = 0;
+      const text = cleanAntigravityUserText(string(row.content) ?? '');
+      if (text) add('human', [stepId, text], languageSignals(text, words));
+      continue;
+    }
+    if (row.type === 'PLANNER_RESPONSE') {
+      pendingTools.length = 0;
+      model = string(row.model) ?? model;
+      if (typeof row.output_tokens === 'number' || typeof row.input_tokens === 'number') {
+        add('usage', [stepId, row.output_tokens, row.input_tokens, row.cache_read_tokens], { model, u: antigravityUsage(row) });
+      }
+      const calls = Array.isArray(row.tool_calls) ? row.tool_calls : [];
+      if (calls.length) {
+        for (const call of calls) {
+          if (call && typeof call.name === 'string') {
+            pendingTools.push({ name: call.name, args: unwrapAntigravityArgs(call.args) });
+          }
+        }
+      } else {
+        const text = string(row.content) ?? '';
+        if (text.trim()) add('answer', [stepId, text], { model, ...replySignals(text) });
+      }
+      continue;
+    }
+    if (!antigravityToolResultTypes.has(row.type)) continue;
+    if (pendingTools.length) {
+      const tool = pendingTools.shift();
+      const failed = Boolean(row.error) || row.status === 'ERROR' || row.status === 'FAILED';
+      for (const item of toolEvidence(tool, row.content ?? '', failed)) {
+        if (item.k) {
+          const target = item.k === 'deploy' && !item.target ? fragment([s, stepId], key) : ['edit', 'test'].includes(item.k) ? fragment(item.target, key) : item.target;
+          add(item.k, [stepId, target], { ...item, target });
+        }
+      }
+    }
+  }
+  if (sawValidRow) parsed.sessions.push(session);
+  else if (size && !parsed.bad) parsed.unknown++;
+  parsed.events = [...events.values()];
+  return parsed;
+}
+
+export async function parseFile(type: string, path: string, size: number, key: string, words: Set<string>, onBytes?: (bytes: number) => void, meta?: AntigravityMeta): Promise<Parsed> {
+  if (type === 'antigravity') return parseAntigravity(path, size, key, words, meta, onBytes);
   if (['chatgpt-export', 'claude-export', 'claude-desktop', 'evidence'].includes(type)) return parseJson(type, path, words, key);
   const parsed: Parsed = { sessions: [], events: [], bad: 0, unknown: 0 };
   const openai = type === 'codex';
@@ -215,14 +322,15 @@ export async function parseFile(type: string, path: string, size: number, key: s
           const reset = previousUsage && n(currentUsage.total_tokens) < n(previousUsage.total_tokens);
           const delta = Object.fromEntries(usageKeys.map(name => [name, Math.max(0, n(currentUsage[name]) - (reset ? 0 : n(previousUsage?.[name])))]));
           if (delta.total_tokens || delta.input_tokens || delta.output_tokens) {
-            // A first cumulative snapshot can include history outside the captured request.
-            // Keep that usage visible but only attribute its last known request.
+            // A first cumulative snapshot on a resumed or forked rollout can inherit
+            // history from an earlier file. Baseline on it and only emit the latest
+            // request if it carried real tokens so resumed chains are not double-counted.
             const exact = latest && ['input_tokens', 'output_tokens', 'cached_input_tokens'].every(name => n(latest[name]) === delta[name]);
             const hasPriorUsage = Boolean(previousUsage) && !reset;
             if (!hasPriorUsage && latest && !exact) {
-              const residual = Object.fromEntries(usageKeys.map(name => [name, Math.max(0, delta[name] - n(latest[name]))]));
-              add('usage', [t, 'unattributed', currentUsage.total_tokens], { u: codexUsage(residual, false) });
-              add('usage', [t, 'latest', currentUsage.total_tokens], { model, u: codexUsage(latest, true) });
+              if (n(latest.input_tokens) || n(latest.output_tokens)) {
+                add('usage', [t, 'latest', currentUsage.total_tokens], { model, u: codexUsage(latest, true) });
+              }
             } else {
               add('usage', [t, currentUsage.total_tokens], { model: exact ? model : undefined, u: codexUsage(delta, Boolean(exact)) });
             }
@@ -303,7 +411,7 @@ async function parseJson(type: string, path: string, words: Set<string>, key: st
     const knownKinds = new Set(['deploy', 'start', 'stop', 'complete']);
     for (const [at, row] of (Array.isArray(value) ? value : []).entries()) {
       const t = timestamp(row?.timestamp);
-      if (!row || !Number.isFinite(t) || !knownKinds.has(row.kind) || !['openai', 'claude'].includes(row.provider) || !string(row.session)) { parsed.unknown++; continue; }
+      if (!row || !Number.isFinite(t) || !knownKinds.has(row.kind) || !['openai', 'claude', 'google'].includes(row.provider) || !string(row.session)) { parsed.unknown++; continue; }
       if (row.kind === 'deploy' && (!string(row.target) || !string(row.environment) || !['success', 'failure', 'unknown'].includes(row.outcome))) { parsed.unknown++; continue; }
       const s = row.provider + ':' + row.session;
       parsed.events.push({ s, id: 'evidence:' + fragment([row, at], key), k: row.kind, t, at: at + 1, target: string(row.target), outcome: string(row.outcome), environment: string(row.environment) });

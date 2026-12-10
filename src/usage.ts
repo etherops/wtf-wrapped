@@ -5,6 +5,7 @@ export const RATE_SOURCES = [
   'https://developers.openai.com/api/docs/pricing',
   'https://platform.claude.com/docs/en/about-claude/pricing',
   'https://developers.openai.com/api/docs/models/gpt-5.2-codex',
+  'https://ai.google.dev/gemini-api/docs/pricing',
 ];
 type Rate = [fresh: number, output: number, read: number, write?: number, longWrite?: number];
 export type Rates = Record<string, Rate>;
@@ -16,6 +17,11 @@ export const rates: Rates = {
   'gpt-6.2-sol': [2, 10, .1, 2.5, 5],
   'gpt-6-astra': [10, 50, 1, 12.5, 25],
   'gpt-6.1-sol': [2, 10, .1, 2.5, 5],
+  'gpt-6-sol': [2, 10, .1, 2.5, 5],
+  'gpt-6.1-terra': [1, 5, .05, 1.25, 2.5],
+  // Pre-GPT-6 rates (gpt-5.5 retired 2026-10-08; Sol dropped from $5/$30 to $2/$10 in GPT-6).
+  'gpt-5.6-sol': [5, 30, .5],
+  'gpt-5.5': [5, 30, .5],
   'gpt-5.2-codex': [1.75, 14, .175],
   'claude-fable-5-2': claudeRate(8, 40, .2),
   'claude-mythos-5-2': claudeRate(8, 40, .2),
@@ -35,10 +41,18 @@ export const rates: Rates = {
   'claude-sonnet-4-5': claudeRate(3, 15),
   'claude-haiku-5-5': claudeRate(.1, .5),
   'claude-haiku-4-5': claudeRate(1, 5),
+  // Google Gemini API Global rates as of RATE_DATE (gemini-3.8-flash uses intro rate through 2026-12-31).
+  'gemini-4-carbon': [4, 20, .2],
+  'gemini-4-argon': [4, 20, .2],
+  'gemini-4-neon': [3, 15, .15],
+  'gemini-4-hydrogen': [1.5, 7.5, .075],
+  'gemini-3.8-flash': [.75, 3.75, .075],
 };
 
 export const n = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
-export const modelFamily = (model?: string) => model?.replace(/-(?:20\d{6}|20\d{2}-\d{2}-\d{2})$/, '');
+export const modelFamily = (model?: string) => model
+  ?.replace(/-(?:20\d{6}|20\d{2}-\d{2}-\d{2})$/, '')
+  .replace(/^(gemini-[a-z0-9.-]+?)-(?:tiered-)?(?:low|medium|high|xhigh)$/i, '$1');
 
 export function codexUsage(raw: any, requestKnown: boolean): Usage {
   const input = n(raw.input_tokens);
@@ -62,6 +76,19 @@ export function claudeUsage(raw: any): Usage {
     reasoning: typeof raw.output_tokens_details?.thinking_tokens === 'number' ? n(raw.output_tokens_details.thinking_tokens) : undefined,
     requests: fresh + read + write > 0 && typeof raw.cache_read_input_tokens === 'number' ? 1 : undefined,
     hits: fresh + read + write > 0 && typeof raw.cache_read_input_tokens === 'number' ? Number(read > 0) : undefined,
+  };
+}
+
+// Antigravity transcripts record uncached fresh input in input_tokens separately
+// from cache_read_tokens (each step's cache_read_tokens tracks prior fresh + read).
+export function antigravityUsage(raw: any): Usage {
+  const fresh = n(raw.input_tokens);
+  const read = n(raw.cache_read_tokens);
+  const hasCache = fresh + read > 0 && typeof raw.cache_read_tokens === 'number';
+  return {
+    fresh, read, write: 0, output: n(raw.output_tokens),
+    requests: hasCache ? 1 : undefined,
+    hits: hasCache ? Number(read > 0) : undefined,
   };
 }
 

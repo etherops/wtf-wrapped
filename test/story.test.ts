@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { claudeUsage, codexUsage, estimate } from '../src/usage.ts';
+import { antigravityUsage, claudeUsage, codexUsage, estimate, modelFamily } from '../src/usage.ts';
 import { startWebApp } from '../src/server.ts';
 import { demo } from '../src/demo.ts';
 
@@ -151,4 +151,18 @@ test('bundled rates price current Claude models at list price', () => {
   for (const model of ['claude-fable-5-2', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-4-8']) {
     assert.equal(typeof estimate(million, model, {}).estimatedUsd, 'number', model);
   }
+});
+
+test('antigravity usage and Gemini 4 model family pricing work accurately', () => {
+  const usage = antigravityUsage({ input_tokens: 1_000_000, cache_read_tokens: 1_000_000, output_tokens: 1_000_000 });
+  assert.equal(usage.fresh, 1_000_000);
+  assert.equal(usage.read, 1_000_000);
+  assert.equal(usage.requests, 1);
+  assert.equal(usage.hits, 1);
+  assert.equal(modelFamily('gemini-4-neon-high'), 'gemini-4-neon');
+  assert.equal(modelFamily('gemini-4-hydrogen-tiered-xhigh'), 'gemini-4-hydrogen');
+  // Gemini 4 Neon: $3 input + $15 output + $0.15 cache read = $18.15
+  assert.equal(estimate(usage, 'gemini-4-neon-high', {}).estimatedUsd, 18.15);
+  // Gemini 4 Hydrogen: $1.50 input + $7.50 output + $0.075 cache read = $9.075
+  assert.equal(estimate(usage, 'gemini-4-hydrogen-tiered-xhigh', {}).estimatedUsd, 9.075);
 });
