@@ -19,6 +19,7 @@ export const rates: Rates = {
   'gpt-6.1-sol': [2, 10, .1, 2.5, 5],
   'gpt-6-sol': [2, 10, .1, 2.5, 5],
   'gpt-6.1-terra': [1, 5, .05, 1.25, 2.5],
+  // Pre-GPT-6 rates (gpt-5.5 retired 2026-10-08; Sol dropped from $5/$30 to $2/$10 in GPT-6).
   'gpt-5.6-sol': [5, 30, .5],
   'gpt-5.5': [5, 30, .5],
   'gpt-5.2-codex': [1.75, 14, .175],
@@ -40,6 +41,7 @@ export const rates: Rates = {
   'claude-sonnet-4-5': claudeRate(3, 15),
   'claude-haiku-5-5': claudeRate(.1, .5),
   'claude-haiku-4-5': claudeRate(1, 5),
+  // Google Gemini API Global rates as of RATE_DATE (gemini-3.8-flash uses intro rate through 2026-12-31).
   'gemini-4-carbon': [4, 20, .2],
   'gemini-4-argon': [4, 20, .2],
   'gemini-4-neon': [3, 15, .15],
@@ -77,6 +79,8 @@ export function claudeUsage(raw: any): Usage {
   };
 }
 
+// Antigravity transcripts record uncached fresh input in input_tokens separately
+// from cache_read_tokens (each step's cache_read_tokens tracks prior fresh + read).
 export function antigravityUsage(raw: any): Usage {
   const fresh = n(raw.input_tokens);
   const read = n(raw.cache_read_tokens);

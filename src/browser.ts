@@ -440,7 +440,7 @@ function chapterHighlights(id: string, stats: Stats) {
     case 'projects': return panel(metric('First seen', stats.projects.filter(item => item.first && item.first >= stats.range.from).length),
       metric('Recorded starts', stats.projects.filter(item => item.startedInRange).length), metric('Recorded stops', stats.projects.filter(item => item.stoppedInRange).length),
       metric('Comebacks', stats.projects.reduce((sum, item) => sum + item.returns.length, 0)), metric('Sleepers', stats.projects.filter(item => item.state === 'sleeper').length),
-      metric('Marked abandoned', stats.projects.filter(item => item.stoppedInRange && item.state === 'abandoned').length), metric('Both model providers', stats.projects.filter(item => item.providers.size > 1).length));
+      metric('Marked abandoned', stats.projects.filter(item => item.stoppedInRange && item.state === 'abandoned').length), metric('Multiple model providers', stats.projects.filter(item => item.providers.size > 1).length));
     case 'agents': return panel(metric('Child runs', stats.agents.length), metric('Max depth', [...stats.depths.values()].reduce((best, depth) => Math.max(best, depth), 0)),
       metric('Max fan-out', [...stats.children.values()].reduce((best, list) => Math.max(best, list.length), 0)),
       metric('Confirmed completed', stats.agents.filter(agent => stats.confirmedComplete.has(agent.id)).length));

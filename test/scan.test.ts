@@ -132,12 +132,12 @@ test('scan parses Antigravity transcripts, skips transcript_full, and links meta
   assert.deepEqual(result.events.filter(e => e.k === 'answer')[0].replies, ["you're right"]);
 });
 
-test('scan reads zstd-compressed Codex rollouts and skips inherited parent usage on forked subagents', async t => {
+test('scan reads zstd-compressed Codex rollouts and baselines inherited usage on forked children and resumed roots', async t => {
   const { zstdCompressSync } = await import('node:zlib');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'wrapped-zst-')));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const zstFile = join(root, 'child.jsonl.zst');
-  const rows = [
+  const childFile = join(root, 'child.jsonl.zst');
+  const childRows = [
     entry(0, 'session_meta', { id: 'child-1', originator: 'Codex Desktop', source: { subagent: { thread_spawn: { parent_thread_id: 'parent-1' } } } }),
     entry(1, 'event_msg', {
       type: 'token_count',
@@ -155,17 +155,37 @@ test('scan reads zstd-compressed Codex rollouts and skips inherited parent usage
       },
     }),
   ];
-  await writeFile(zstFile, zstdCompressSync(Buffer.from(rows.map(r => JSON.stringify(r)).join('\n') + '\n')));
+  const resumedRootFile = join(root, 'resumed-root.jsonl.zst');
+  const resumedRootRows = [
+    entry(4, 'session_meta', { id: 'root-resumed', originator: 'Codex Desktop' }),
+    entry(5, 'turn_context', { turn_id: 't2', model: 'gpt-6.2-sol' }),
+    entry(6, 'event_msg', {
+      type: 'token_count',
+      info: {
+        total_token_usage: { input_tokens: 460_000_000, cached_input_tokens: 420_000_000, output_tokens: 2_000_000, total_tokens: 462_000_000 },
+        last_token_usage: { input_tokens: 20_000, cached_input_tokens: 15_000, output_tokens: 800, total_tokens: 20_800 },
+      },
+    }),
+  ];
+  await writeFile(childFile, zstdCompressSync(Buffer.from(childRows.map(r => JSON.stringify(r)).join('\n') + '\n')));
+  await writeFile(resumedRootFile, zstdCompressSync(Buffer.from(resumedRootRows.map(r => JSON.stringify(r)).join('\n') + '\n')));
   const cache = join(root, 'index.sqlite');
   const result = await scan([{ type: 'codex', path: root, label: 'Codex zst' }], [], cache, false, []);
-  assert.equal(result.rows[0].found, 1);
-  assert.equal(result.sessions.length, 1);
-  assert.equal(result.sessions[0].child, true);
-  assert.equal(result.sessions[0].parent, 'openai:parent-1');
-  const usageEvents = result.events.filter(e => e.k === 'usage');
-  assert.equal(usageEvents.length, 1);
-  assert.equal(usageEvents[0].model, 'gpt-6.1-sol');
-  assert.equal(usageEvents[0].u?.fresh, 2_000);
-  assert.equal(usageEvents[0].u?.read, 8_000);
-  assert.equal(usageEvents[0].u?.output, 500);
+  assert.equal(result.rows[0].found, 2);
+  assert.equal(result.sessions.length, 2);
+  const childSession = result.sessions.find(s => s.id === 'openai:child-1')!;
+  assert.equal(childSession.child, true);
+  assert.equal(childSession.parent, 'openai:parent-1');
+  const childUsage = result.events.filter(e => e.s === 'openai:child-1' && e.k === 'usage');
+  assert.equal(childUsage.length, 1);
+  assert.equal(childUsage[0].model, 'gpt-6.1-sol');
+  assert.equal(childUsage[0].u?.fresh, 2_000);
+  assert.equal(childUsage[0].u?.read, 8_000);
+  assert.equal(childUsage[0].u?.output, 500);
+  const rootUsage = result.events.filter(e => e.s === 'openai:root-resumed' && e.k === 'usage');
+  assert.equal(rootUsage.length, 1);
+  assert.equal(rootUsage[0].model, 'gpt-6.2-sol');
+  assert.equal(rootUsage[0].u?.fresh, 5_000);
+  assert.equal(rootUsage[0].u?.read, 15_000);
+  assert.equal(rootUsage[0].u?.output, 800);
 });

@@ -133,12 +133,17 @@ function cleanAntigravityUserText(raw: string): string {
   return (reqMatch ? reqMatch[1] : cleaned).trim();
 }
 
-function antigravityConversationId(path: string): string {
+export function antigravityConversationId(path: string): string {
   const parts = path.split(sep);
   const brainIdx = parts.lastIndexOf('brain');
   if (brainIdx !== -1 && parts[brainIdx + 1]) return parts[brainIdx + 1];
   return basename(dirname(path));
 }
+
+const antigravityToolResultTypes = new Set([
+  'GENERIC', 'VIEW_FILE', 'LIST_DIRECTORY', 'CODE_ACTION', 'FIND', 'GREP_SEARCH',
+  'RUN_COMMAND', 'WRITE_TO_FILE', 'REPLACE_FILE_CONTENT',
+]);
 
 async function parseAntigravity(path: string, size: number, key: string, words: Set<string>, meta?: AntigravityMeta, onBytes?: (bytes: number) => void): Promise<Parsed> {
   const parsed: Parsed = { sessions: [], events: [], bad: 0, unknown: 0 };
@@ -194,7 +199,7 @@ async function parseAntigravity(path: string, size: number, key: string, words: 
       }
       continue;
     }
-    if (['SYSTEM_MESSAGE', 'CHECKPOINT', 'ERROR_MESSAGE', 'CONVERSATION_HISTORY'].includes(row.type)) continue;
+    if (!antigravityToolResultTypes.has(row.type)) continue;
     if (pendingTools.length) {
       const tool = pendingTools.shift();
       const failed = Boolean(row.error) || row.status === 'ERROR' || row.status === 'FAILED';
@@ -317,15 +322,12 @@ export async function parseFile(type: string, path: string, size: number, key: s
           const reset = previousUsage && n(currentUsage.total_tokens) < n(previousUsage.total_tokens);
           const delta = Object.fromEntries(usageKeys.map(name => [name, Math.max(0, n(currentUsage[name]) - (reset ? 0 : n(previousUsage?.[name])))]));
           if (delta.total_tokens || delta.input_tokens || delta.output_tokens) {
-            // A first cumulative snapshot can include history outside the captured request.
-            // Keep that usage visible but only attribute its last known request.
+            // A first cumulative snapshot on a resumed or forked rollout can inherit
+            // history from an earlier file. Baseline on it and only emit the latest
+            // request if it carried real tokens so resumed chains are not double-counted.
             const exact = latest && ['input_tokens', 'output_tokens', 'cached_input_tokens'].every(name => n(latest[name]) === delta[name]);
             const hasPriorUsage = Boolean(previousUsage) && !reset;
             if (!hasPriorUsage && latest && !exact) {
-              if (!current.child) {
-                const residual = Object.fromEntries(usageKeys.map(name => [name, Math.max(0, delta[name] - n(latest[name]))]));
-                add('usage', [t, 'unattributed', currentUsage.total_tokens], { u: codexUsage(residual, false) });
-              }
               if (n(latest.input_tokens) || n(latest.output_tokens)) {
                 add('usage', [t, 'latest', currentUsage.total_tokens], { model, u: codexUsage(latest, true) });
               }

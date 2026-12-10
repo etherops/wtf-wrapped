@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { homedir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { parseFile } from './parse.ts';
+import { antigravityConversationId, parseFile } from './parse.ts';
 import type { AntigravityMeta } from './parse.ts';
 import type { Event, Parsed, Session, Source } from './types.ts';
 
@@ -67,12 +67,6 @@ function loadAntigravityMeta(rootPath: string): Map<string, AntigravityMeta> {
   return map;
 }
 
-function antigravityIdFor(file: string): string {
-  const parts = file.split(sep);
-  const brainIdx = parts.lastIndexOf('brain');
-  return brainIdx !== -1 && parts[brainIdx + 1] ? parts[brainIdx + 1] : basename(dirname(file));
-}
-
 async function* files(root: string, type: string, exclusions: string[], row: ScanRow, depth = 0): AsyncGenerator<string> {
   let entries;
   try { entries = await readdir(root, { withFileTypes: true }); }
@@ -114,8 +108,8 @@ export async function scan(sources: Source[], excludes: string[], cacheFile: str
     const exclusions = await Promise.all(excludes.map(canonical));
     const rule = (version: number) => createHash('sha256').update(JSON.stringify([version, words])).digest('hex');
     const defaultRule = rule(17);
-    const codexRule = rule(20);
-    const antigravityRule = rule(19);
+    const codexRule = rule(21);
+    const antigravityRule = rule(20);
 
     for (const source of sources) {
       const row: ScanRow = { source, found: 0, imported: 0, cached: 0, duplicate: 0, skipped: 0, unreadable: 0, unknown: 0, missing: false, versions: [] };
@@ -152,7 +146,7 @@ export async function scan(sources: Source[], excludes: string[], cacheFile: str
         try {
           const item = await stat(file);
           if (!item.isFile()) { row.skipped++; continue; }
-          const meta = source.type === 'antigravity' ? agMeta?.get(antigravityIdFor(file)) : undefined;
+          const meta = source.type === 'antigravity' ? agMeta?.get(antigravityConversationId(file)) : undefined;
           const metaStamp = meta ? createHash('sha256').update(JSON.stringify(meta)).digest('hex').slice(0, 16) : '';
           const stamp = (source.type === 'codex' ? codexRule : source.type === 'antigravity' ? antigravityRule + metaStamp : defaultRule)
             + await fingerprint(file, item.size, item.mtimeMs, item.ctimeMs, item.ino, item.dev);
