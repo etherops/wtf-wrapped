@@ -1,0 +1,13 @@
+node_modules/
+wrapped-output/
+.DS_Store
+.npm-temp/
+.env
+.env.*
+*.sqlite*
+*.log
+.state/
+normalized-private.json
+wtf-wrapped-private-labels.json
+conversations.json
+*.jsonl

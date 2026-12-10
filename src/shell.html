@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WTF Wrapped</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to story</a>
+<header class="mast">
+  <a class="brand" href="#intro" aria-label="WTF Wrapped home"><i aria-hidden="true">✳</i> WTF WRAPPED</a>
+  <div class="head-actions"><span id="privacy"></span><button id="settings-open" disabled aria-label="Report settings">Settings</button><button id="share-top" disabled>Share ↗</button></div>
+</header>
+<main id="main" tabindex="-1">
+  <nav id="chapters" aria-label="Jump to a story"></nav>
+  <section id="chapter" aria-live="polite">
+    <div class="stage"><div class="story-copy">
+      <p class="eyebrow">WTF Wrapped</p>
+      <h1 class="hero medium">Opening your story.</h1>
+      <p class="punch" id="startup-message" role="status">Connecting to WTF Wrapped on this computer.</p>
+      <noscript>Enable JavaScript in your browser to use WTF Wrapped.</noscript>
+    </div></div>
+  </section>
+  <footer class="paging" id="paging" hidden><span id="position"></span><div class="page-actions"><button id="previous" aria-label="Previous slide">←</button><button id="next">Next →</button></div></footer>
+</main>
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog"><button class="close" aria-label="Close settings">×</button></form>
+  <h2 id="settings-title">Your settings</h2>
+  <form id="filters"><label>Period <select id="period"></select></label>
+  <div id="custom" hidden><label>From <input type="date" id="from"></label><label>Through <input type="date" id="through"></label><button>Apply</button></div>
+  <span id="zone"></span></form><p id="filter-error" role="status"></p>
+  <details id="coverage"><summary>Sources &amp; coverage</summary><div id="sources"></div></details>
+</dialog>
+</body>
+</html>

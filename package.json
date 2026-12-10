@@ -1,0 +1,16 @@
+{
+  "name": "wtf-wrapped",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "repository": "github:etherops/wtf-wrapped",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/cli.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts"
+  },
+  "description": "A local-first Wrapped for Claude and Codex. Turn coding sessions, token burn, Git history, and your swear jar into a shareable year in code."
+}
