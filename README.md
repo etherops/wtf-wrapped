@@ -2,6 +2,15 @@
 
 Your year with AI coding tools, told as a full-screen story. See your streak, biggest token burn, top model, cache hits, commits, and how many times you swore at a machine.
 
+![Token burn slide: 8.2 million tokens with cost, cache hit rate and input/output breakdown](docs/tokens.png)
+
+| | |
+|---|---|
+| ![Intro slide](docs/intro.png) | ![Daily activity heatmap and longest streak](docs/rhythm.png) |
+| ![Most-played model with top-five leaderboard](docs/models.png) | ![Share card builder with PNG, PDF and HTML export](docs/share.png) |
+
+<sub>Screenshots use the built-in synthetic demo (`npm start -- --demo`).</sub>
+
 ## Run it
 
 Install Node.js 24 or newer and Git. There are no npm dependencies.
