@@ -514,7 +514,7 @@ function tokens(stats: Stats) {
         (item.unpriced ? ' · ' + spoken(item.unpriced) + ' unpriced' : '')))) +
     detail('Total = fresh + cache-read + cache-write + output. Cache-hit requests include at least one cached token. The rate covers requests with explicit cache counters. The USD subtotal uses standard API token rates checked ' + data.rateDate +
       (data.customRates ? ' with local overrides.' : '.') + ' Cache savings include write premiums. Usage with unknown prices or write duration is excluded from the cost subtotal. Tier, context premiums, tool fees and billing are outside this estimate.', stats.events.filter(event => event.u)) +
-    '<p class="quiet">' + data.rateSources.map((url: string, i: number) => '<a href="' + html(url) + '" target="_blank" rel="noreferrer">' + ['OpenAI rates', 'Anthropic rates', 'Codex model rates'][i] + '</a>').join(' · ') + '</p>';
+    '<p class="quiet">' + data.rateSources.map((url: string, i: number) => '<a href="' + html(url) + '" target="_blank" rel="noreferrer">' + (['OpenAI rates', 'Anthropic rates', 'Codex model rates', 'Google Gemini rates'][i] ?? 'Rates') + '</a>').join(' · ') + '</p>';
 }
 function incidentControls() {
   return '<div class="controls"><label><input id="hide-incidents" type="checkbox"' + (incidentHidden ? ' checked' : '') +
@@ -684,7 +684,7 @@ function storySlide(id: string, s: Stats) {
       const most = ranking(s.human.map(e => projectKey(sessions.get(e.s)?.project)).filter(Boolean))[0];
       return ['Your side quests',compact(projectCount),'projects touched.',(most ? 'On repeat: ' + (data.projects[most[0]] ?? 'Workspace') + ' (' + num(most[1]) + ' messages). ' : '') + s.projects.filter(p => p.returns.length).length + ' came back after a month away.'];
     }
-    case 'models': return ['Your most-played model', top?.model.replace(/^claude-/,'Claude ').replace(/^gpt-/i,'GPT-') ?? 'Unknown', '', top ? num(top.answers) + ' answers. ' + (top.answers === 1 ? 'A short set.' : 'You kept coming back for an encore.') : 'These sessions didn’t record a model for their final answers.'];
+    case 'models': return ['Your most-played model', top?.model.replace(/^claude-/,'Claude ').replace(/^gpt-/i,'GPT-').replace(/^gemini-/i,'Gemini ') ?? 'Unknown', '', top ? num(top.answers) + ' answers. ' + (top.answers === 1 ? 'A short set.' : 'You kept coming back for an encore.') : 'These sessions didn’t record a model for their final answers.'];
     case 'tokens': return ['Your token burn', u.records ? spoken(u.total) : 'Unknown', u.records ? 'tokens.' : '', u.records ? 'That “quick question” had character development.' : 'These sessions didn’t record token usage.'];
     case 'cost': return ['At standard API rates', u.priced ? usd(u.cost) : 'Unpriced', '', u.priced ? 'Estimated API equivalent for ' + pct(u.priced,u.total) + ' of recorded tokens. Your subscription bill is a separate number.' : 'No matching rate for the recorded usage in this window.'];
     case 'cache': return ['Your greatest reruns', u.requests ? pct(u.hits,u.requests) : 'Unknown', u.requests ? 'cache hits.' : '', u.requests ? 'Share of measured requests that reused cached input.' : 'A request hit rate needs per-request cache counters.'];

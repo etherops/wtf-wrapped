@@ -32,9 +32,10 @@ Use the arrow keys, swipe, or the progress bar to move through the story. Slides
 
 | Source | Discovery | Coverage |
 |---|---|---|
-| Codex CLI/TUI and Desktop | `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`, defaulting to `~/.codex` | Local rollout records. Client surface follows origin metadata when present. |
+| Codex CLI/TUI and Desktop | `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`, defaulting to `~/.codex` | Local `.jsonl` and `.jsonl.zst` rollout records. Client surface follows origin metadata when present. |
 | Claude Code | `$CLAUDE_CONFIG_DIR/projects`, defaulting to `~/.claude/projects` | Local project transcripts and observed subagent records. |
 | Claude Desktop on macOS | `~/Library/Application Support/Claude/local-agent-mode-sessions` and `~/Library/Application Support/Claude/claude-code-sessions` | Local session metadata. Linked transcripts contribute additional detail when available. |
+| Antigravity and Antigravity CLI | `$GEMINI_HOME/antigravity/brain` and `$GEMINI_HOME/antigravity-cli/brain`, defaulting to `~/.gemini` | Local `transcript.jsonl` files paired with sibling `conversation_summaries.db` workspace and subagent metadata. |
 | ChatGPT and Claude account histories | Explicit extracted conversation JSON | Import only. Desktop provenance and usage telemetry depend on the fields in the export. |
 | Git | Local repositories referenced by a session or given via `--repo` | Local history and corroboration for recorded commit actions. |
 

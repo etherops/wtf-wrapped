@@ -9,7 +9,7 @@ export type Event = {
   terms?: string[]; curses?: string[]; replies?: string[]; target?: string; outcome?: string; environment?: string;
 };
 export type Session = {
-  id: string; provider: 'claude' | 'openai'; surface: string; path: string;
+  id: string; provider: 'claude' | 'openai' | 'google'; surface: string; path: string;
   cwd?: string; parent?: string; child?: boolean; version?: string; project?: string;
 };
 export type Parsed = { sessions: Session[]; events: Event[]; bad: number; unknown: number };
